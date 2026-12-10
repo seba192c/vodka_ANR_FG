@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: launcher/pnpm-lock.yaml
 
       - name: Build portable Windows x64 release
-        shell: pwsh
+        shell: powershell
         run: |
           .\scripts\build-release.ps1 -AllowDirty
 
