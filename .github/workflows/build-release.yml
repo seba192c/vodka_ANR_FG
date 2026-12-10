@@ -30,8 +30,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: launcher/pnpm-lock.yaml
 
       - name: Build portable Windows x64 release
         shell: powershell
