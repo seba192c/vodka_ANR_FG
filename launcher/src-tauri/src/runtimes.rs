@@ -298,6 +298,33 @@ const PACKAGES: &[Package] = &[
             "ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c",
         )],
     },
+    Package {
+        id: "anr",
+        title: "Apex Neural Rendering FG V.B20",
+        detail: "Tensor-Core Frame Generation (2×–4×) via Apex OptiScaler for RTX 20/30/40/50 (apex-compute/ANR).",
+        folder: "anr-run",
+        source: Source::Archive {
+            url: "https://github.com/apex-compute/ANR/releases/download/FG-V.B20/anr-fg-V.B20-full.zip",
+            pin: Some("999e8b08ac177749880d75018bbe02f6d184730bbd3bb13b68633860bf491598"),
+        },
+        members: &[
+            Member::new(
+                "dxgi.dll",
+                "dxgi.dll",
+                "1b285f895a6a24b914b8d8eaea0f2d5e9d5ff59230ca361437c0677e1f607418",
+            ),
+            Member::new(
+                "OptiScaler/custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll",
+                "OptiScaler/custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll",
+                "94dc4f10b20d8034d9c1342385a545c60a92de9b6ddea86fd0012c7883a6e0a4",
+            ),
+            Member::new(
+                "OptiScaler/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini",
+                "OptiScaler/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini",
+                "68bc047729ecd40558a328b7a56510569ff71d6259eb932f6f18f513226f93d3",
+            ),
+        ],
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Serialize)]

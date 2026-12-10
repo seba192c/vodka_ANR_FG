@@ -276,14 +276,93 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
             .any(|key| key.eq_ignore_ascii_case(upper_name))
 }
 
+fn sync_anr_file(src: &Path, dst: &Path) {
+    if !src.is_file() {
+        return;
+    }
+    let _ = fs::remove_file(dst);
+    if fs::hard_link(src, dst).is_err() {
+        let _ = fs::copy(src, dst);
+    }
+}
+
+fn prepare_anr_exe(larp_exe: &Path, root: &Path) -> Option<PathBuf> {
+    let anr_dir = root.join("anr-run");
+    let anr_dll = anr_dir
+        .join("OptiScaler")
+        .join("custom")
+        .join("Apex Neural Rendering FG")
+        .join("dlssg")
+        .join("nvngx_dlssg.dll");
+    if !anr_dir.join("dxgi.dll").is_file() || !anr_dll.is_file() {
+        return None;
+    }
+    let ini = anr_dir.join("OptiScaler.ini");
+    if !ini.is_file() {
+        let default_ini = concat!(
+            "[Upscalers]\r\n",
+            "Dx12Upscaler=dlss\r\n\r\n",
+            "[FrameGen]\r\n",
+            "Enabled=auto\r\n",
+            "FGInput=nvngxfg\r\n",
+            "FGOutput=auto\r\n",
+            "FGNvngxReplacement=Apex Neural Rendering FG\r\n\r\n",
+            "[HUDFix]\r\n",
+            "DisableHUDFix=true\r\n\r\n",
+            "[OptiFG]\r\n",
+            "UseShards=true\r\n\r\n",
+            "[Inputs]\r\n",
+            "EnableDlssInputs=auto\r\n\r\n",
+            "[DLSS]\r\n",
+            "RenderPresetOverride=false\r\n",
+            "RenderPresetForAll=auto\r\n"
+        );
+        let _ = fs::write(&ini, default_ini);
+    }
+    let anr_exe = anr_dir.join("vodka.exe");
+    sync_anr_file(larp_exe, &anr_exe);
+    sync_anr_file(&root.join("SDL3.dll"), &anr_dir.join("SDL3.dll"));
+    let src_d3d12 = root.join("D3D12");
+    if src_d3d12.is_dir() {
+        let dst_d3d12 = anr_dir.join("D3D12");
+        if fs::create_dir_all(&dst_d3d12).is_ok() {
+            if let Ok(entries) = fs::read_dir(&src_d3d12) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        if let Some(name) = p.file_name() {
+                            sync_anr_file(&p, &dst_d3d12.join(name));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    anr_exe.is_file().then_some(anr_exe)
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     let paths = &config.paths;
     ensure!(
         !config::is_launcher_exe(&paths.larp_exe),
         "VODKA Executable is set to vodka-launcher.exe (the launcher itself). Select vodka.exe in Settings -> Game & Paths."
     );
-    let mut child = command(&paths.larp_exe);
-    child.current_dir(root);
+    let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
+    let fg_gen = saved_settings
+        .get("frame_generator")
+        .map(String::as_str);
+    let anr_exe = if kind == Kind::Play && fg_gen != Some("xess") && fg_gen != Some("fsr") {
+        prepare_anr_exe(&paths.larp_exe, root)
+    } else {
+        None
+    };
+    let using_anr = anr_exe.is_some();
+    let mut child = command(anr_exe.as_deref().unwrap_or(&paths.larp_exe));
+    if using_anr {
+        child.current_dir(root.join("anr-run"));
+    } else {
+        child.current_dir(root);
+    }
     child
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -384,7 +463,6 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
 
     let launch = &config.launch;
-    let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
     let xess_fg_mult = if saved_settings
         .get("frame_generator")
         .map(String::as_str)
@@ -401,16 +479,18 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     };
     if let Some(mult) = xess_fg_mult {
         child.env("LARP_XESS_FG", mult);
-    } else if let Some(mfg) =
-        resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?
-    {
-        child.env("LARP_MFG_UNLOCKER", mfg);
-        // VODKA already configures the unlocker: keep its first-launch menu closed.
-        let ini = root.join(MFG_UI_INI);
-        let text = fs::read_to_string(&ini).unwrap_or_default();
-        if let Some(seen) = mfg_menu_marked_seen(&text) {
-            if let Err(error) = fs::write(&ini, seen) {
-                eprintln!("could not write {}: {error}", ini.display());
+    } else if !using_anr {
+        if let Some(mfg) =
+            resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?
+        {
+            child.env("LARP_MFG_UNLOCKER", mfg);
+            // VODKA already configures the unlocker: keep its first-launch menu closed.
+            let ini = root.join(MFG_UI_INI);
+            let text = fs::read_to_string(&ini).unwrap_or_default();
+            if let Some(seen) = mfg_menu_marked_seen(&text) {
+                if let Err(error) = fs::write(&ini, seen) {
+                    eprintln!("could not write {}: {error}", ini.display());
+                }
             }
         }
     }
